@@ -1,0 +1,87 @@
+{
+  "services": {
+    "gitty-storybook": {
+      "build": {
+        "dockerfile": "Dockerfile.storybook",
+        "context": "."
+      },
+      "hostname": "gitty-storybook.chrisvouga.dev",
+      "port": 80,
+      "env": {
+        "PORT": "80"
+      }
+    },
+    "lanes": {
+      "build": {
+        "dockerfile": "./Dockerfile",
+        "context": "."
+      },
+      "hostname": "lanes.chrisvouga.dev",
+      "port": 8787,
+      "health_path": "/health",
+      "env": {
+        "PORT": "8787",
+        "APP_ORIGIN": "https://lanes.chrisvouga.dev",
+        "TRUST_PROXY": "1",
+        "DATABASE_SCHEMA": "lanes",
+        "ZERO_CACHE_URL": "http://lanes-zero.railway.internal:4848",
+        "ZERO_APP_ID": "lanes_zero",
+        "ALLOW_ANONYMOUS_ONLY": "1"
+      },
+      "secrets": [
+        "SESSION_SECRET",
+        "GITHUB_WEBHOOK_SECRET",
+        "ZERO_API_KEY"
+      ],
+      "platform": [
+        "DATABASE_URL"
+      ],
+      "railway": {
+        "replicas": 1,
+        "sleep": false
+      }
+    },
+    "lanes-zero": {
+      "image": "ghcr.io/rocicorp/zero:1.11.4",
+      "port": 4848,
+      "health_path": "/keepalive",
+      "env": {
+        "NODE_ENV": "production",
+        "PORT": "4848",
+        "RAILWAY_RUN_UID": "0",
+        "ZERO_PORT": "4848",
+        "ZERO_APP_ID": "lanes_zero",
+        "ZERO_APP_PUBLICATIONS": "lanes_zero",
+        "ZERO_REPLICA_FILE": "/data/replica.db",
+        "ZERO_QUERY_URL": "http://lanes.railway.internal:8787/internal/zero/query",
+        "ZERO_MUTATE_URL": "http://lanes.railway.internal:8787/internal/zero/mutate",
+        "ZERO_QUERY_FORWARD_COOKIES": "true",
+        "ZERO_MUTATE_FORWARD_COOKIES": "true",
+        "ZERO_ENABLE_CRUD_MUTATIONS": "false",
+        "ZERO_LOG_LEVEL": "warn",
+        "ZERO_LOG_FORMAT": "json",
+        "ZERO_NUM_SYNC_WORKERS": "1"
+      },
+      "secrets": [
+        "ZERO_UPSTREAM_DB",
+        "ZERO_QUERY_API_KEY",
+        "ZERO_MUTATE_API_KEY",
+        "ZERO_ADMIN_PASSWORD"
+      ],
+      "observability": false,
+      "railway": {
+        "replicas": 1,
+        "sleep": false,
+        "draining_seconds": 60,
+        "health_timeout_seconds": 600,
+        "volume": {
+          "name": "lanes-zero-data",
+          "mount_path": "/data"
+        }
+      },
+      "database": {
+        "replication_role": "lanes-zero-replication"
+      }
+    }
+  }
+}

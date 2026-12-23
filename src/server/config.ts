@@ -129,7 +129,7 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): ServerConfi
   }
   let sessionSecret = env.SESSION_SECRET ?? "";
   if (Buffer.byteLength(sessionSecret) < 32) {
-    if (production) throw new Error("SESSION_SECRET (Vault LANES_SESSION_SECRET) must be set to at least 32 bytes in production (e.g. `openssl rand -base64 48`)");
+    if (production) throw new Error("SESSION_SECRET must be set to at least 32 bytes in production (e.g. `openssl rand -base64 48`)");
     sessionSecret = randomBytes(48).toString("base64");
   }
   // Each integration needs all of its parts; a deploy with only some is broken, not "anonymous".
