@@ -96,7 +96,7 @@ PostgreSQL requirements (both modes):
 The sidecar runs the official image pinned to the same version as `@rocicorp/zero` (1.11.4). It
 is internal-only: no custom domain, no Cloudflare record, one replica, no scale-to-zero, and a
 `/data` volume for the replica. It calls the Lanes service over Railway private networking. Its
-settings are the `lanes-zero` entry of [`platform.json`](../platform.json), which also asks the
+settings are the `lanes-zero` entry of [`hosting.json`](../hosting.json), which also asks the
 platform for the logical-replication role `lanes-zero-replication` whose direct URL is
 `ZERO_UPSTREAM_DB`.
 
@@ -126,7 +126,7 @@ Production follows the shared cloud infrastructure in
 services from prebuilt public images: the public `lanes` server and the internal-only
 `lanes-zero` sidecar (see [Zero sync](#production-sidecar-lanes-zero)).
 
-1. This repository declares its services in [`platform.json`](../platform.json): `lanes`,
+1. This repository declares its services in [`hosting.json`](../hosting.json): `lanes`,
    `lanes-zero` and `gitty-storybook`, with their hostnames, ports, health paths, plain env vars,
    the Vault keys each one receives and the Railway settings. Change them there in a PR; never in
    the Railway dashboard. The contract is the platform's
@@ -141,7 +141,7 @@ services from prebuilt public images: the public `lanes` server and the internal
 | --- | --- |
 | Port | `8787` (`PORT`) |
 | Health check | `GET /health` → 200, no auth, no GitHub calls |
-| Plain env | `env` of `lanes` in `platform.json`: `PORT=8787`, `APP_ORIGIN=https://lanes.chrisvouga.dev`, `TRUST_PROXY=1`, `ZERO_CACHE_URL=http://lanes-zero.railway.internal:4848`, `ALLOW_ANONYMOUS_ONLY=1` (no sign-in yet). Sign-in adds `GITHUB_APP_SLUG=<slug>`, `OIDC_ISSUER=https://auth.chrisvouga.dev/realms/projects`, `OIDC_CLIENT_ID=<from relay registration>` and the GitHub App secrets |
+| Plain env | `env` of `lanes` in `hosting.json`: `PORT=8787`, `APP_ORIGIN=https://lanes.chrisvouga.dev`, `TRUST_PROXY=1`, `ZERO_CACHE_URL=http://lanes-zero.railway.internal:4848`, `ALLOW_ANONYMOUS_ONLY=1` (no sign-in yet). Sign-in adds `GITHUB_APP_SLUG=<slug>`, `OIDC_ISSUER=https://auth.chrisvouga.dev/realms/projects`, `OIDC_CLIENT_ID=<from relay registration>` and the GitHub App secrets |
 | Database | schema `lanes` (dev and prd), `DATABASE_URL` from the platform (`secret/platform/<config>`) |
 | Relay client | `tools/auth-relay/registration.production.json`, registered with `pnpm relay:register:production` (see [tools/auth-relay/README.md](../tools/auth-relay/README.md)) |
 | Secrets | from Vault, see below; includes `ZERO_API_KEY`, shared with the sidecar |
@@ -173,7 +173,7 @@ Keys that production injects carry their runtime name. The others keep the `LANE
 had in the platform's old shared document; the server accepts the plain or the `LANES_` name for
 every key.
 
-- **Production:** each service's `secrets` in [`platform.json`](../platform.json) lists the keys
+- **Production:** each service's `secrets` in [`hosting.json`](../hosting.json) lists the keys
   it receives from the repository's `prd` document, and `platform` the ones from
   `secret/platform/prd`; they arrive as plain env vars. The server never talks to Vault itself.
   `ZERO_QUERY_API_KEY` / `ZERO_MUTATE_API_KEY` are not checked by `vault:check` (the server does
@@ -191,7 +191,7 @@ every key.
 - **Adding or changing a key:** write it with an operator Vault login, reading the value from
   stdin so it never lands in shell history or an issue:
   `vault kv patch -mount=secret apps/crvouga-organization/gitty/prd NAME=-` (and `…/dev`). Then
-  list it in the service's `secrets` in `platform.json` (production) and in `vault-keys.ts`.
+  list it in the service's `secrets` in `hosting.json` (production) and in `vault-keys.ts`.
   Platform values (`secret/platform/*`) belong to `crvouga-organization/personal`.
 - **At boot**, in production the server exits with a message naming any missing `APP_ORIGIN`,
   `SESSION_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` or `GITHUB_WEBHOOK_SECRET`, so a
@@ -211,7 +211,7 @@ The component Storybook is published for review as its own static service. Every
 builds `Dockerfile.storybook` (`pnpm storybook:build`, served by nginx on port 80, health `/`)
 into `ghcr.io/crvouga/chrisvouga-gitty-storybook` through `.github/workflows/deploy.yml`. Stories
 run Zero offline in memory, so it needs no secrets, database or server. Its service entry is
-`gitty-storybook` in [`platform.json`](../platform.json), next to `lanes`.
+`gitty-storybook` in [`hosting.json`](../hosting.json), next to `lanes`.
 
 ## 1. Create the GitHub App
 

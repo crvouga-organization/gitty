@@ -2,7 +2,7 @@
 //
 // This repository owns the KV documents `secret/apps/crvouga-organization/gitty/<dev|prd>`;
 // shared platform values (DATABASE_URL) come from `secret/platform/<dev|prd>`. In production the
-// platform injects the names platform.json declares (`secrets` from the repository's document,
+// platform injects the names hosting.json declares (`secrets` from the repository's document,
 // `platform` from the platform's) under the same name. Keys production does not inject keep the
 // `LANES_` name they had in the old shared document. Locally `personal infra-vault run` merges
 // both documents (see .vault.yaml); the server accepts the plain or the `LANES_` name (config.ts).

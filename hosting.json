@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/crvouga-organization/personal/main/packages/infra/app/hosting.schema.json",
   "services": {
     "gitty-storybook": {
       "build": {

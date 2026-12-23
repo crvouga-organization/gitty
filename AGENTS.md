@@ -76,9 +76,9 @@ that can alter what is rendered:
   Head branches are deleted automatically after merge.
 - `main` takes no direct pushes or force pushes. A PR merges once the single required check, **CI ok**, passes.
   Queue it right away: `gh pr merge --auto --squash`.
-- Every push to `main` builds and deploys the services this repository declares in `platform.json`
+- Every push to `main` builds and deploys the services this repository declares in `hosting.json`
   (`lanes`, `lanes-zero`, `gitty-storybook`) through `.github/workflows/deploy.yml`, which calls the
-  platform's reusable `app.yml`. Change hosting in `platform.json`, never in the Railway dashboard;
+  platform's reusable `app.yml`. Change hosting in `hosting.json`, never in the Railway dashboard;
   redeploy with `gh workflow run deploy.yml`. Secrets live in this repository's own Vault documents
   `secret/apps/crvouga-organization/gitty/{dev,prd}` (`DATABASE_URL` comes from `secret/platform/*`);
   write them with an operator login, e.g. `vault kv patch -mount=secret apps/crvouga-organization/gitty/prd NAME=-`,

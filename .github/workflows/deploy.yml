@@ -1,6 +1,6 @@
 name: Deploy
 # Hosts this repository on the personal platform: builds the images in
-# platform.json and applies this repository's own OpenTofu state.
+# hosting.json and applies this repository's own OpenTofu state.
 on:
   push:
     branches: [main]
