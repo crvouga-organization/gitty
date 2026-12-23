@@ -1,0 +1,16 @@
+name: Deploy
+# Hosts this repository on the personal platform: builds the images in
+# hosting.json and applies this repository's own OpenTofu state.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    uses: crvouga-organization/personal/.github/workflows/app.yml@main

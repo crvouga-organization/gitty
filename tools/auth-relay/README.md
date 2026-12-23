@@ -10,7 +10,7 @@ the registration credential is not, and never reaches the app.
 | `registration.localhost.json` | `https://auth-dev.chrisvouga.dev` | `secret/auth-relay-agents/lanes-dev/dev` | up to 7 days |
 
 The credentials are created by `crvouga/personal` (OpenTofu) and approved by a relay operator
-(the `[hosting] lanes` request covers it). Then:
+(an `[auth] lanes` request on `crvouga-organization/personal`). Then:
 
 ```sh
 pnpm relay:fingerprint:production     # public SHA-256, for the operator's approval

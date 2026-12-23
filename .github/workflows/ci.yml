@@ -178,6 +178,8 @@ jobs:
           retention-days: 14
 
   # Every secret the release needs exists in Vault (names and shape only; values are never printed).
+  # On main it checks prd and dev with role app-release (default branch only); everywhere else (pull
+  # requests, the merge queue) it checks dev only with role app-ci, which cannot read prd.
   # Advisory: reports missing keys as warnings and is not part of "CI ok". A release without its
   # secrets still cannot go live: the server refuses to boot and fails its health check.
   vault:
@@ -187,14 +189,16 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      VAULT_ADDR: https://vault.chrisvouga.dev
+      VAULT_ROLE: ${{ github.ref == 'refs/heads/main' && 'app-release' || 'app-ci' }}
+      VAULT_CONFIGS: ${{ github.ref == 'refs/heads/main' && '--config prd --config dev' || '--config dev' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Vault token (GitHub OIDC, role github-actions)
-        env:
-          VAULT_ADDR: https://vault.chrisvouga.dev
+      - name: Vault token (GitHub OIDC, role ${{ env.VAULT_ROLE }})
         run: |
           # Vault restarts sealed and auto-unseals: wait for it before failing.
           for i in $(seq 1 20); do
@@ -203,18 +207,19 @@ jobs:
           done
           jwt=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$VAULT_ADDR" | jq -r .value)
-          token=$(jq -n --arg jwt "$jwt" '{role: "github-actions", jwt: $jwt}' \
+          token=$(jq -n --arg role "$VAULT_ROLE" --arg jwt "$jwt" '{role: $role, jwt: $jwt}' \
             | curl -fsS -X POST --data @- "$VAULT_ADDR/v1/auth/jwt/login" | jq -r .auth.client_token)
           echo "::add-mask::$token"
           echo "VAULT_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Check release secrets (warns when missing)
         run: |
           set +e
-          node scripts/check-vault.ts --config prd --config dev | tee vault-check.txt
+          # shellcheck disable=SC2086 # VAULT_CONFIGS is a list of flags
+          node scripts/check-vault.ts $VAULT_CONFIGS | tee vault-check.txt
           code=${PIPESTATUS[0]}
           if [ "$code" != "0" ]; then
             missing=$(grep -E '^\s+FAIL' vault-check.txt | awk '{print $2}' | sort -u | paste -sd ', ' -)
-            echo "::warning title=Vault secrets missing::${missing:-Vault check failed (exit $code)}. Request them on crvouga/personal; the server will not boot without them."
+            echo "::warning title=Vault secrets missing::${missing:-Vault check failed (exit $code)}. See the job summary and docs/deploy.md; the server will not boot without them."
             { echo "### Vault secrets missing"; echo; echo '```'; cat vault-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
