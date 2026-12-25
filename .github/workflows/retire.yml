@@ -1,9 +1,5 @@
-name: Deploy
-# Hosts this repository on the personal platform: builds the images in
-# hosting.json and applies this repository's own OpenTofu state.
+name: Retire Railway hosting
 on:
-  push:
-    branches: [main]
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -12,5 +8,7 @@ concurrency:
   group: deploy
   cancel-in-progress: false
 jobs:
-  deploy:
+  retire:
     uses: crvouga-organization/personal/.github/workflows/app.yml@main
+    with:
+      retire_services: '["gitty-storybook", "lanes", "lanes-zero"]'
