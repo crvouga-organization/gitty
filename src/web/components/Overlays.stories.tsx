@@ -6,7 +6,7 @@ import { expect } from "storybook/test";
 import { AppShell } from "../App.tsx";
 import { openContextMenuForFocus } from "../app/commands.ts";
 import { app } from "../app/store.ts";
-import { commits, Frame, openFixture, rowOf } from "../storybook/harness.tsx";
+import { commits, Frame, openFixture, openHome, rowOf, setSession } from "../storybook/harness.tsx";
 
 const meta = {
   title: "Overlays",
@@ -36,6 +36,19 @@ export const CommandPaletteFiltered: Story = {
   beforeEach: async () => {
     await openFixture();
     app.setPaletteOpen({ mode: "commands", initial: "toggle" });
+  },
+};
+
+export const CommandPaletteSignIn: Story = {
+  beforeEach: async () => {
+    await openHome();
+    setSession("signed-out");
+    app.setPaletteOpen({ mode: "commands", initial: "sign in" });
+  },
+  play: async ({ canvas }) => {
+    const command = await canvas.findByRole("option", { name: /Account: Sign In/ });
+    await expect(command).toHaveAttribute("aria-disabled", "false");
+    await expect(command).toHaveTextContent("Sign in to keep your GitHub connection across devices.");
   },
 };
 

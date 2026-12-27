@@ -681,7 +681,7 @@ function uiCommands(): UiCommand[] {
     ui({
       id: "account.signIn",
       title: "Sign In",
-      description: "Sign in with Google to keep your GitHub connection across devices.",
+      description: "Sign in to keep your GitHub connection across devices.",
       category: "Account",
       scope: "global",
       when: () =>

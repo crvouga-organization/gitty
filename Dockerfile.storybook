@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Storybook for Lanes, as a static site for review (gitty-storybook.chrisvouga.dev).
+# Storybook for Lanes, as a static site for review.
 # No build args or secrets. Stories run Zero offline in memory, so the site needs no server.
 #   docker build -f Dockerfile.storybook -t lanes-storybook .
 #   docker run --rm -p 8080:80 lanes-storybook

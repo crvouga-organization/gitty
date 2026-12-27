@@ -11,7 +11,7 @@ test("private repository: denied anonymously, readable after sign-in and connect
   const api = await page.request.get(`${s.appOrigin}/api/v1/repositories/github:octo:secret/refs`);
   expect(api.status()).toBe(404);
 
-  // Sign in through the auth relay (the fake relay signs in "alice") and land back on the same URL:
+  // Sign in through the OIDC provider (the fake provider signs in "alice") and land back on the same URL:
   // still not found, because GitHub is not connected yet.
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(`${s.appOrigin}/github/octo/secret`);

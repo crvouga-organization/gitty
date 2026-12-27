@@ -1,5 +1,5 @@
-// Test harness: fake GitHub + fake auth relay + test PostgreSQL + Lanes server (in-process or
-// listening), cookie jar, relay sign-in, GitHub connection, signed webhooks and an SSE client.
+// Test harness: fake GitHub + fake OIDC provider + test PostgreSQL + Lanes server (in-process or
+// listening), cookie jar, OIDC sign-in, GitHub connection, signed webhooks and an SSE client.
 
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,16 +13,16 @@ import { HttpApi, subscribeEvents, type EventSubscription } from "../../src/core
 import type { EventEnvelope } from "../../src/core/types.ts";
 import { testDb, type TestDb } from "./db.ts";
 import { FakeGitHub, makeGitHubFixture, signWebhook } from "./github.ts";
-import { FakeRelay } from "./relay.ts";
+import { FakeOidcProvider } from "./oidc.ts";
 
 export const ORIGIN = "http://localhost:8787";
 export const WEBHOOK_SECRET = "test-webhook-secret";
 export const TOKEN_KEY = "test-token-encryption-key-test-token-encryption-key";
 
-let sharedRelay: Promise<FakeRelay> | null = null;
-/** The process-wide fake relay; it accepts the test origin's callback. */
-export function testRelay(): Promise<FakeRelay> {
-  return (sharedRelay ??= new FakeRelay().start().then((r) => {
+let sharedProvider: Promise<FakeOidcProvider> | null = null;
+/** The process-wide fake provider; it accepts the test origin's callback. */
+export function testOidcProvider(): Promise<FakeOidcProvider> {
+  return (sharedProvider ??= new FakeOidcProvider().start().then((r) => {
     r.redirectUris.add(`${ORIGIN}/auth/callback`);
     return r;
   }));
@@ -66,11 +66,11 @@ export interface Stack {
   staticDir: string;
   users: { alice: number; bob: number; bot: number };
   req(path: string, init?: RequestInit & { jar?: CookieJar }): Promise<Response>;
-  relay: FakeRelay;
+  provider: FakeOidcProvider;
   db: TestDb;
-  /** Sign in through the relay, then connect GitHub as the same person (most tests want both). */
+  /** Sign in through the provider, then connect GitHub as the same person (most tests want both). */
   login(login: string, jar?: CookieJar, returnTo?: string): Promise<CookieJar>;
-  /** Sign in through the relay only. */
+  /** Sign in through the provider only. */
   signIn(subject: string, jar?: CookieJar, returnTo?: string): Promise<CookieJar>;
   /** Connect GitHub (as GitHub user `login`) for the signed-in jar. */
   connectGitHub(login: string, jar: CookieJar, returnTo?: string): Promise<Response>;
@@ -110,12 +110,12 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
   if (!fake) ({ fake, users } = await startFake(opts.fakeOptions));
   else users = { alice: fake.users.get("alice")!.id, bob: fake.users.get("bob")!.id, bot: fake.users.get("lanes-bot")!.id };
   const f = fake;
-  const relay = await testRelay();
+  const provider = await testOidcProvider();
   const db = await testDb();
   const schema = opts.config?.databaseSchema ?? (await db.allocateSchema());
   const staticDir = makeStaticDir();
   const config = testConfig({
-    oidc: { issuer: relay.issuer, clientId: relay.clientId, redirectUri: `${ORIGIN}/auth/callback`, scopes: "openid email profile", idpHint: "google" },
+    oidc: { issuer: provider.issuer, clientId: provider.clientId, redirectUri: `${ORIGIN}/auth/callback`, scopes: "openid email profile" },
     databaseUrl: db.url,
     databaseSchema: schema,
     databasePoolMax: 3,
@@ -157,11 +157,11 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
   };
 
   const signIn = async (who: string, jar = new CookieJar(), returnTo = "/github/octo/basic") => {
-    relay.authorizingSubject = who;
+    provider.authorizingSubject = who;
     const r1 = await req(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`, { jar });
     if (r1.status !== 302) throw new Error(`login: ${r1.status} ${await r1.text()}`);
     const r2 = await fetch(r1.headers.get("location")!, { redirect: "manual" });
-    if (r2.status !== 302) throw new Error(`relay authorize: ${r2.status} ${await r2.text()}`);
+    if (r2.status !== 302) throw new Error(`provider authorize: ${r2.status} ${await r2.text()}`);
     const cb = new URL(r2.headers.get("location")!);
     const r3 = await req(cb.pathname + cb.search, { jar });
     if (r3.status !== 302) throw new Error(`callback: ${r3.status} ${await r3.text()}`);
@@ -251,7 +251,7 @@ export async function startStack(opts: StackOptions = {}): Promise<Stack> {
     staticDir,
     users,
     req,
-    relay,
+    provider,
     db,
     login,
     signIn,

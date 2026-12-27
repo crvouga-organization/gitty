@@ -1,5 +1,5 @@
 // Encryption at rest for GitHub tokens stored in PostgreSQL: AES-256-GCM with a key derived from
-// TOKEN_ENCRYPTION_KEY (Vault LANES_TOKEN_ENCRYPTION_KEY). Each ciphertext is bound to its row and
+// TOKEN_ENCRYPTION_KEY. Each ciphertext is bound to its row and
 // field (associated data), so a value copied into another account or column fails to decrypt.
 // A database dump alone yields no usable token.
 

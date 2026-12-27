@@ -2,7 +2,7 @@
 # Lanes hosted server: builds the SPA + bundled Node server, runs it stateless as a non-root user.
 # No build args or secrets; all configuration comes from env at runtime (see docs/deploy.md).
 #   docker build -t lanes .
-#   docker run --rm -p 8787:8787 -e APP_ORIGIN=http://localhost:8787 -e SESSION_SECRET="$(openssl rand -base64 48)" lanes
+#   docker run --rm -p 127.0.0.1:8787:8787 -e ALLOW_ANONYMOUS_ONLY=1 -e APP_ORIGIN=http://localhost:8787 -e SESSION_SECRET="$(openssl rand -base64 48)" lanes
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /app

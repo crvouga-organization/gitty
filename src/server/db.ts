@@ -1,6 +1,6 @@
 // PostgreSQL access: raw, parameterized SQL over a small bounded pool.
 //
-// DATABASE_URL is opaque (it selects dev or prd and carries any TLS parameters): it is passed to
+// DATABASE_URL is opaque (it carries any TLS parameters): it is passed to
 // the driver unchanged and never logged. Lanes may only touch its own allocated schema
 // (DATABASE_SCHEMA, default "lanes"); every statement names it explicitly via `t()`.
 

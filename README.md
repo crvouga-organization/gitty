@@ -6,7 +6,7 @@ modern browser, and works with:
 
 | Source | How | What you get |
 |---|---|---|
-| **GitHub** | `https://<host>/github/<owner>/<repo>` | Public repos anonymously; private repos after GitHub sign-in. Browse, compare, diff, branch/tag management. Live updates via webhooks + SSE. |
+| **GitHub** | `https://<host>/github/<owner>/<repo>` | Public repos anonymously; private repos after signing in and connecting GitHub. Browse, compare, diff, branch/tag management. Live updates via webhooks + SSE. |
 | **Local, full Git** | `git-graph open .` | The installed `git` through a localhost companion: staging hunks, commits, worktrees, merge/rebase/cherry-pick/revert/reset, conflicts, stash, remotes, push/pull/fetch, "Run Git command…". Live updates from filesystem watchers. |
 | **Local, read-only** | "Open Folder in Browser…" | The `.git` directory parsed in a Web Worker (packfiles, deltas) through the File System Access API. No install. |
 
@@ -15,12 +15,17 @@ all use the same registry), and 100,000-commit histories stay at 60 fps.
 
 ## Quick start
 
+The public services and DNS have been retired. CI builds and tests the app without deploying it.
+To run your own copy, supply the [server settings](docs/deploy.md) directly. The web client needs
+[PostgreSQL with logical replication](docs/deploy.md#zero-sync). For sign-in, use an OpenID Connect
+provider and a separate [GitHub App](docs/github-app.md).
+
 Requirements: Node ≥ 22.12 (24+ recommended), Git ≥ 2.30, pnpm 12 (`corepack enable`).
 
 ```bash
 pnpm install
 pnpm build                       # dist/web (SPA), dist/server, dist/cli, dist/companion
-pnpm start                       # production server on http://localhost:8787 (APP_ORIGIN defaults to it)
+pnpm start                       # built server on http://localhost:8787 with settings from the environment
 node dist/cli/git-graph.mjs open .   # opens this repo through the local companion
 ```
 
@@ -86,7 +91,7 @@ See [docs/architecture.md](docs/architecture.md), [docs/api.md](docs/api.md) (HT
 ## Testing
 
 ```bash
-pnpm check                                 # typecheck
+pnpm check                                 # standalone dependency check and typecheck
 pnpm test                                  # unit + property + adapter contract + real-git integration (vitest)
 node test/fixtures/make-fixtures.ts --large   # 100k-commit fixture (once)
 pnpm test:e2e                              # builds, then Playwright against the production build

@@ -76,19 +76,15 @@ that can alter what is rendered:
   Head branches are deleted automatically after merge.
 - `main` takes no direct pushes or force pushes. A PR merges once the single required check, **CI ok**, passes.
   Queue it right away: `gh pr merge --auto --squash`.
-- Automatic Railway deployments are disabled. Keep `hosting.json` for the manual
-  `retire.yml` workflow, which removes all three services and their DNS records.
-  Secrets live in this repository's own Vault documents
-  `secret/apps/crvouga-organization/gitty/{dev,prd}` (`DATABASE_URL` comes from `secret/platform/*`);
-  write them with an operator login, e.g. `vault kv patch -mount=secret apps/crvouga-organization/gitty/prd NAME=-`,
-  and list them in `src/server/vault-keys.ts`. See [docs/deploy.md](docs/deploy.md).
-- The server keeps no durable local state: no volume, sessions in the sealed cookie, durable data only in
-  PostgreSQL (raw parameterized SQL, schema `lanes`, append-only migrations in `src/server/migrations.ts`).
-  Sign-in is the shared auth relay (OIDC); GitHub is a connected account (`src/server/auth.ts`).
-  Shared cloud infrastructure (Vault, PostgreSQL, R2 object store, hosting, Google sign-in):
-  https://www.chrisvouga.dev/llms-cloud.txt
-  Local development machines and fleet setup: https://www.chrisvouga.dev/llms-local.txt
-  (index: https://www.chrisvouga.dev/llms-infra.txt)
+- Hosting and DNS for the app, sync service and Storybook have been retired. Keep them retired.
+  CI builds and tests locally. It has no deployment or shared secret access. `pnpm check` also
+  checks tracked files for retired integrations.
+- The operator supplies environment variables directly. See [.env.example](.env.example)
+  and [docs/deploy.md](docs/deploy.md). Never commit real secrets.
+- The server keeps sessions in a sealed cookie and durable data in an operator-created
+  PostgreSQL schema (`lanes` by default, raw parameterized SQL, append-only migrations in
+  `src/server/migrations.ts`). Sign-in uses an operator-selected OpenID Connect provider with
+  S256 PKCE. GitHub is a separate connected account (`src/server/auth.ts`).
 - GitHub settings (merge methods, branch rules, security) live in `.github/repo-settings.json`.
   Change them there, then `pnpm github:plan` / `pnpm github:apply`. Don't change them in the GitHub UI;
   the weekly drift check fails if you do. To add a CI job to the gate, add it to `ci-ok.needs`.

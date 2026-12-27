@@ -4,7 +4,6 @@
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { withVaultAliases } from "./vault-keys.ts";
 
 export interface RateLimitConfig {
   /** Bucket size (burst). */
@@ -26,6 +25,13 @@ export interface PollerConfig {
   jitter: number;
 }
 
+export interface OidcConfig {
+  issuer: string;
+  clientId: string;
+  redirectUri: string;
+  scopes: string;
+}
+
 export interface ServerConfig {
   port: number;
   host: string;
@@ -40,9 +46,9 @@ export interface ServerConfig {
   githubWebUrl: string;
   publicToken: string | null;
   oauthScopes: string;
-  /** Auth relay (OIDC) sign-in. Enabled when issuer, client id, database and token key are set. */
-  oidc: { issuer: string; clientId: string; redirectUri: string; scopes: string; idpHint: string } | null;
-  /** Opaque PostgreSQL connection URL (Vault DATABASE_URL). Never logged. */
+  /** OpenID Connect sign-in. Enabled when issuer, client id, database and token key are set. */
+  oidc: OidcConfig | null;
+  /** Opaque PostgreSQL connection URL (DATABASE_URL). Never logged. */
   databaseUrl: string | null;
   /** Lanes' allocated schema (never `public` or a PostgreSQL system schema). */
   databaseSchema: string;
@@ -112,39 +118,69 @@ function num(v: string | undefined, d: number): number {
   return v !== undefined && v !== "" && Number.isFinite(n) ? n : d;
 }
 
-export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const env = withVaultAliases(rawEnv);
+/** The migration command and server must use the same dedicated schema. */
+export function databaseConfig(env: NodeJS.ProcessEnv) {
+  const databaseUrl = env.DATABASE_URL || null;
+  if (databaseUrl) checkPostgresUrl("DATABASE_URL", databaseUrl);
+  return { databaseUrl, databaseSchema: schemaName(env.DATABASE_SCHEMA || "lanes", "DATABASE_SCHEMA") };
+}
+
+function checkPostgresUrl(name: string, value: string) {
+  if (!/^postgres(ql)?:\/\//.test(value) || !URL.canParse(value)) throw new Error(`${name} must be a PostgreSQL URL`);
+}
+
+export function isLocalIssuer(url: URL): boolean {
+  return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+}
+
+function oidcConfig(env: NodeJS.ProcessEnv, appOrigin: string): OidcConfig | null {
+  if (!env.OIDC_ISSUER) return null;
+  const issuer = URL.parse(env.OIDC_ISSUER);
+  if (!issuer || (issuer.protocol !== "https:" && !isLocalIssuer(issuer)) || issuer.username || issuer.password || issuer.search || issuer.hash) {
+    throw new Error("OIDC_ISSUER must be an HTTPS issuer URL without credentials, query or fragment (HTTP allowed on loopback)");
+  }
+  if (!env.OIDC_CLIENT_ID?.trim()) throw new Error("OIDC_CLIENT_ID must identify a public client");
+  const redirectUri = env.OIDC_REDIRECT_URI || `${appOrigin}/auth/callback`;
+  const callback = URL.parse(redirectUri);
+  if (!callback || callback.origin !== appOrigin || callback.username || callback.password || callback.search || callback.hash) {
+    throw new Error("OIDC_REDIRECT_URI must be a callback on APP_ORIGIN without credentials, query or fragment");
+  }
+  const scopes = env.OIDC_SCOPES || "openid email profile";
+  if (!scopes.split(" ").includes("openid")) throw new Error("OIDC_SCOPES must include openid");
+  return { issuer: env.OIDC_ISSUER, clientId: env.OIDC_CLIENT_ID, redirectUri, scopes };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const production = env.NODE_ENV === "production";
   const port = num(env.PORT, 8787);
-  const databaseUrl = env.DATABASE_URL || null;
-  // Lanes may only write inside its own allocated schema. Never `public` or a PostgreSQL schema.
-  const databaseSchema = schemaName(env.DATABASE_SCHEMA || "lanes", "DATABASE_SCHEMA");
-  if (production && !env.APP_ORIGIN) throw new Error("APP_ORIGIN must be set in production (the public origin, e.g. https://lanes.chrisvouga.dev)");
+  const { databaseUrl, databaseSchema } = databaseConfig(env);
+  if (production && !env.APP_ORIGIN) throw new Error("APP_ORIGIN must be set in production (the public origin, e.g. https://git-graph.example.com)");
   const appOrigin = (env.APP_ORIGIN || `http://localhost:${port}`).replace(/\/+$/, "");
-  try {
-    const u = new URL(appOrigin);
-    if (u.origin !== appOrigin) throw new Error();
-  } catch {
-    throw new Error(`APP_ORIGIN must be an origin like https://git-graph.example.com (got "${appOrigin}")`);
+  const origin = URL.parse(appOrigin);
+  if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.origin !== appOrigin) {
+    throw new Error("APP_ORIGIN must be an origin like https://git-graph.example.com");
   }
   let sessionSecret = env.SESSION_SECRET ?? "";
   if (Buffer.byteLength(sessionSecret) < 32) {
-    if (production) throw new Error("SESSION_SECRET must be set to at least 32 bytes in production (e.g. `openssl rand -base64 48`)");
+    if (production || sessionSecret) throw new Error("SESSION_SECRET must be at least 32 bytes (e.g. `openssl rand -base64 48`)");
     sessionSecret = randomBytes(48).toString("base64");
   }
   // Each integration needs all of its parts; a deploy with only some is broken, not "anonymous".
   const groups: [string, string[]][] = [
     ["GitHub App", ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]],
-    ["auth relay sign-in", ["OIDC_ISSUER", "OIDC_CLIENT_ID", "TOKEN_ENCRYPTION_KEY"]],
+    ["OIDC sign-in", ["OIDC_ISSUER", "OIDC_CLIENT_ID", "TOKEN_ENCRYPTION_KEY"]],
   ];
   for (const [what, keys] of groups) {
     const set = keys.filter((k) => env[k]);
     if (set.length && set.length < keys.length) throw new Error(`${keys.filter((k) => !env[k]).join(", ")} missing: ${what} needs ${keys.join(", ")}`);
   }
   // DATABASE_URL alone enables Zero sync (signed-out browsing); sign-in also needs it.
-  if (env.OIDC_ISSUER && !env.DATABASE_URL) throw new Error("DATABASE_URL missing: auth relay sign-in needs OIDC_ISSUER, OIDC_CLIENT_ID, DATABASE_URL, TOKEN_ENCRYPTION_KEY");
+  if (env.OIDC_ISSUER && !env.DATABASE_URL) throw new Error("DATABASE_URL missing: OIDC sign-in needs OIDC_ISSUER, OIDC_CLIENT_ID, DATABASE_URL, TOKEN_ENCRYPTION_KEY");
   if (env.OIDC_ISSUER && !env.GITHUB_CLIENT_ID) throw new Error("GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET missing: connecting GitHub needs the GitHub App");
-  if (env.TOKEN_ENCRYPTION_KEY && Buffer.byteLength(env.TOKEN_ENCRYPTION_KEY) < 32) throw new Error("TOKEN_ENCRYPTION_KEY (Vault LANES_TOKEN_ENCRYPTION_KEY) must be at least 32 bytes");
+  if (env.TOKEN_ENCRYPTION_KEY && Buffer.byteLength(env.TOKEN_ENCRYPTION_KEY) < 32) throw new Error("TOKEN_ENCRYPTION_KEY must be at least 32 bytes");
+  if (env.GITHUB_CLIENT_ID && !/^((Iv|Ov)[0-9A-Za-z.]+|[0-9a-f]{20})$/.test(env.GITHUB_CLIENT_ID)) throw new Error("GITHUB_CLIENT_ID must be a GitHub App or OAuth App client ID");
+  if (env.GITHUB_CLIENT_SECRET && env.GITHUB_CLIENT_SECRET.trim().length < 20) throw new Error("GITHUB_CLIENT_SECRET must be at least 20 characters");
+  if (env.GITHUB_WEBHOOK_SECRET && Buffer.byteLength(env.GITHUB_WEBHOOK_SECRET) < 20) throw new Error("GITHUB_WEBHOOK_SECRET must be at least 20 bytes");
   if (production && !/^(1|true|yes)$/i.test(env.ALLOW_ANONYMOUS_ONLY ?? "")) {
     const missing = ["OIDC_ISSUER", "OIDC_CLIENT_ID", "DATABASE_URL", "TOKEN_ENCRYPTION_KEY", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_WEBHOOK_SECRET"].filter((k) => !env[k]);
     if (missing.length) throw new Error(`${missing.join(", ")} must be set in production (see docs/deploy.md), or set ALLOW_ANONYMOUS_ONLY=1 to run without sign-in and webhooks`);
@@ -157,17 +193,17 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): ServerConfi
   if (zeroEnabled) {
     const cacheUrl = (env.ZERO_CACHE_URL || "").replace(/\/+$/, "") || null;
     if (cacheUrl) {
-      let parsed: URL;
-      try {
-        parsed = new URL(cacheUrl);
-      } catch {
-        throw new Error(`ZERO_CACHE_URL must be an http(s) URL (got "${cacheUrl}")`);
-      }
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error(`ZERO_CACHE_URL must be an http(s) URL (got "${cacheUrl}")`);
+      const parsed = URL.parse(cacheUrl);
+      if (!parsed || !["http:", "https:"].includes(parsed.protocol)) throw new Error("ZERO_CACHE_URL must be an http(s) URL");
       // An external zero-cache must know the same key; a random per-boot key would break it.
       if (!env.ZERO_API_KEY) throw new Error("ZERO_API_KEY must be set when ZERO_CACHE_URL points at an external zero-cache (the server and the sidecar must share it)");
     }
-    if (env.ZERO_API_KEY && env.ZERO_API_KEY.length < 16) throw new Error("ZERO_API_KEY must be at least 16 characters (openssl rand -base64 32)");
+    for (const name of ["ZERO_API_KEY", "ZERO_ADMIN_PASSWORD"]) {
+      if (env[name] && env[name].trim().length < 16) throw new Error(`${name} must be at least 16 characters (openssl rand -base64 32)`);
+    }
+    for (const name of ["ZERO_UPSTREAM_DB", "ZERO_CVR_DB", "ZERO_CHANGE_DB"]) {
+      if (env[name]) checkPostgresUrl(name, env[name]);
+    }
     const appId = schemaName(env.ZERO_APP_ID || "lanes_zero", "ZERO_APP_ID");
     const zeroSchemas = new Set([appId, `${appId}_0`, `${appId}_0/cdc`, `${appId}_0/cvr`]);
     if (zeroSchemas.has(databaseSchema)) throw new Error(`ZERO_APP_ID must not collide with DATABASE_SCHEMA ("${databaseSchema}"): zero-cache keeps its own state in <ZERO_APP_ID> schemas`);
@@ -200,15 +236,7 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): ServerConfi
     githubWebUrl: (env.GITHUB_WEB_URL || "https://github.com").replace(/\/+$/, ""),
     publicToken: env.GITHUB_PUBLIC_TOKEN || null,
     oauthScopes: env.GITHUB_OAUTH_SCOPES ?? "read:user",
-    oidc: env.OIDC_ISSUER
-      ? {
-          issuer: env.OIDC_ISSUER.replace(/\/+$/, ""),
-          clientId: env.OIDC_CLIENT_ID!,
-          redirectUri: env.OIDC_REDIRECT_URI || `${appOrigin}/auth/callback`,
-          scopes: env.OIDC_SCOPES || "openid email profile",
-          idpHint: env.OIDC_IDP_HINT ?? "google",
-        }
-      : null,
+    oidc: oidcConfig(env, appOrigin),
     databaseUrl,
     databaseSchema,
     databasePoolMax: num(env.DATABASE_POOL_MAX, 5),

@@ -1,6 +1,6 @@
-// Accounts (one per auth-relay identity) and their linked GitHub account, in PostgreSQL.
+// Accounts (one per OIDC identity) and their linked GitHub account, in PostgreSQL.
 //
-// People are identified by the relay's (issuer, subject), never by email. A GitHub account is
+// People are identified by the OIDC (issuer, subject) pair, never by email. A GitHub account is
 // linked explicitly through the GitHub App's OAuth flow; its user-to-server tokens are stored
 // encrypted (token-box.ts) so private repositories and live sync work from any device the person
 // signs in on. One GitHub account links to at most one Lanes account.
@@ -96,7 +96,7 @@ export class AccountStore {
     this.box = box;
   }
 
-  /** Find or create the account for a verified relay identity; refreshes its profile. */
+  /** Find or create the account for a verified OIDC identity; refreshes its profile. */
   async signIn(id: OidcIdentity): Promise<Account> {
     const rows = await this.db.query<{ id: string }>(
       `insert into ${this.db.t("accounts")} (oidc_issuer, oidc_subject, email, name, picture)

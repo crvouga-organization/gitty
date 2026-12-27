@@ -26,7 +26,7 @@ export const Home: Story = {
   },
 };
 
-/** On a Lanes server: sign in first (Google, through the auth relay). */
+/** Sign in with the configured OpenID Connect provider first. */
 export const HomeSignedOut: Story = {
   beforeEach: async () => {
     await openHome();

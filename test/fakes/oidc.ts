@@ -1,6 +1,6 @@
-// A fake auth relay (OpenID Connect provider) for tests: discovery, JWKS, authorization endpoint
+// A fake OpenID Connect provider for tests: discovery, JWKS, authorization endpoint
 // and token endpoint with S256 PKCE, single-use codes and RS256-signed ID tokens. `authorizingSubject`
-// plays the person who completes the Google sign-in; `tamper` produces bad ID tokens.
+// plays the person who completes sign-in; `tamper` produces bad ID tokens.
 
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -19,8 +19,8 @@ interface Code {
 
 const b64 = (v: Buffer | string) => Buffer.from(v).toString("base64url");
 
-export class FakeRelay {
-  readonly clientId = "app-11111111-2222-4333-8444-555555555555";
+export class FakeOidcProvider {
+  readonly clientId = "test-public-client";
   readonly redirectUris = new Set<string>();
   authorizingSubject: string | null = null;
   tamper: Tamper = null;
@@ -42,7 +42,7 @@ export class FakeRelay {
   }
 
   get issuer(): string {
-    return `${this.url}/realms/test`;
+    return `${this.url}/tenant`;
   }
 
   person(sub: string) {
@@ -91,13 +91,13 @@ export class FakeRelay {
   }
 
   private async handle(method: string, url: URL, req: NodeJS.ReadableStream): Promise<{ status: number; headers: Record<string, string>; body: string }> {
-    const base = "/realms/test";
+    const base = "/tenant";
     if (url.pathname === `${base}/.well-known/openid-configuration`) {
       return this.json(200, {
         issuer: this.issuer,
-        authorization_endpoint: `${this.issuer}/protocol/openid-connect/auth`,
-        token_endpoint: `${this.issuer}/protocol/openid-connect/token`,
-        jwks_uri: `${this.issuer}/protocol/openid-connect/certs`,
+        authorization_endpoint: `${this.issuer}/authorize`,
+        token_endpoint: `${this.issuer}/token`,
+        jwks_uri: `${this.issuer}/jwks`,
         response_types_supported: ["code"],
         subject_types_supported: ["public"],
         id_token_signing_alg_values_supported: ["RS256"],
@@ -105,8 +105,8 @@ export class FakeRelay {
         token_endpoint_auth_methods_supported: ["none"],
       });
     }
-    if (url.pathname === `${base}/protocol/openid-connect/certs`) return this.json(200, { keys: [this.jwk] });
-    if (url.pathname === `${base}/protocol/openid-connect/auth`) {
+    if (url.pathname === `${base}/jwks`) return this.json(200, { keys: [this.jwk] });
+    if (url.pathname === `${base}/authorize`) {
       const q = url.searchParams;
       const redirectUri = q.get("redirect_uri") ?? "";
       if (q.get("client_id") !== this.clientId) return this.json(400, { error: "unauthorized_client" });
@@ -120,7 +120,7 @@ export class FakeRelay {
       if (q.get("state")) back.searchParams.set("state", q.get("state")!);
       return { status: 302, headers: { location: back.toString() }, body: "" };
     }
-    if (url.pathname === `${base}/protocol/openid-connect/token` && method === "POST") {
+    if (url.pathname === `${base}/token` && method === "POST") {
       this.tokenRequests++;
       let raw = "";
       for await (const chunk of req) raw += chunk;

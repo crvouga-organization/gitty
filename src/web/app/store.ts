@@ -29,7 +29,7 @@ interface RepoRow {
   sync: RepoSync;
 }
 
-/** Signed in through the auth relay (Google). */
+/** Signed in with OpenID Connect. */
 export interface AuthUser {
   name: string | null;
   email: string | null;
