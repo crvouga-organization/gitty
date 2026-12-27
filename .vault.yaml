@@ -1,4 +1,0 @@
-addr: https://vault.chrisvouga.dev
-mount: secret
-project: apps/crvouga-organization/gitty
-config: dev

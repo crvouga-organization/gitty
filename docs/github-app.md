@@ -1,6 +1,6 @@
 # Creating the GitHub App for Lanes
 
-People sign in to Lanes through the shared auth relay (Google), then **connect GitHub** through a
+People sign in to Lanes with [OpenID Connect](deploy.md#sign-in-and-github), then **connect GitHub** through a
 **GitHub App** using user-to-server tokens (stored encrypted in PostgreSQL). Requests are made with
 the user's own token, so a user only ever sees repositories they can access on GitHub *and* where the
 App is installed. An OAuth App also works (see the end), with fewer guarantees.
@@ -75,7 +75,7 @@ repositories can also be viewed anonymously (no installation needed, lower rate 
 
 Set the variables (see [deploy.md](deploy.md)) and restart the server. Then:
 
-1. Open `<APP_ORIGIN>` and sign in. You return to the page you started from.
+1. Open `<APP_ORIGIN>`, sign in, then choose **Connect GitHub**. Approve the connection.
 2. `GET <APP_ORIGIN>/api/v1/session` shows `"authenticated": true` and your login (never a token).
 3. In the App settings → **Advanced → Recent Deliveries**, the `ping` delivery shows `202`.
    Push to an installed repository and watch the graph update.
@@ -98,8 +98,8 @@ Authorization callback URL `<APP_ORIGIN>/auth/github/callback`. Set `GITHUB_CLIE
 
 ## Security checklist
 
-- Keep `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET` and `SESSION_SECRET` in your platform's
-  secret store, not in the image.
+- Supply `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET`, `TOKEN_ENCRYPTION_KEY` and `SESSION_SECRET`
+  at runtime. Keep secrets out of images and version control.
 - Grant **Contents: Read and write** only if you want branch/tag management in the hosted app;
   everything else is read-only. Even with write access, Lanes only exposes branch and tag
   create/rename/delete, each gated by the user's own permission and an optimistic precondition,

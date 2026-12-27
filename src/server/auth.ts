@@ -1,7 +1,7 @@
 // Sign-in and the GitHub connection.
 //
-//  1. Sign in through the shared auth relay (Google via OIDC; oidc.ts). The account is keyed by
-//     the relay's (issuer, subject) and stored in PostgreSQL (accounts.ts).
+//  1. Sign in with OpenID Connect (oidc.ts). The account is keyed by
+//     the provider's (issuer, subject) and stored in PostgreSQL (accounts.ts).
 //  2. Connect GitHub: the GitHub App's OAuth flow (authorization code + S256 PKCE, single-use
 //     state) links a GitHub account to the signed-in account. Its user-to-server tokens are stored
 //     encrypted and refreshed here; they give access to private repositories and live sync.
@@ -31,7 +31,7 @@ const REFRESH_SKEW_MS = 5 * 60_000;
 export interface AuthOptions {
   config: ServerConfig;
   sessions: SessionStore;
-  /** Null when sign-in is not configured (no database / relay). */
+  /** Null when sign-in is not configured (no database or OIDC provider). */
   accounts: AccountStore | null;
   oidc: Oidc | null;
   github: GitHubClient;
@@ -105,7 +105,7 @@ export class Auth {
     this.cookieName = this.secure ? "__Host-lanes_session" : `lanes_session_${origin.port || "80"}`;
   }
 
-  /** Relay sign-in is configured. */
+  /** OIDC sign-in is configured. */
   get loginEnabled(): boolean {
     return !!(this.o.oidc && this.o.accounts);
   }

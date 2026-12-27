@@ -11,7 +11,7 @@
 
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
-/** One in-flight sign-in (relay login or GitHub connect); single use, ten minutes. */
+/** One in-flight sign-in (OIDC login or GitHub connect); single use, ten minutes. */
 export interface PendingAuth {
   kind: "login" | "github";
   state: string;

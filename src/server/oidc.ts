@@ -1,19 +1,13 @@
-// Sign-in through the shared auth relay (https://auth.chrisvouga.dev): OpenID Connect
-// authorization code flow for a public client — S256 PKCE, random state and nonce, no client
-// secret. ID tokens are validated (signature against the relay's JWKS, exact issuer, audience,
-// nonce, expiry) by openid-client. Callers identify people by (iss, sub) only.
+// OpenID Connect authorization code flow for a public client with S256 PKCE, state and nonce.
+// openid-client checks the ID token signature against the provider's JWKS and verifies issuer,
+// audience, nonce and expiry. Callers identify people by (iss, sub) only.
 
 import * as client from "openid-client";
 import { AppError } from "../core/types.ts";
 import type { OidcIdentity } from "./accounts.ts";
+import { isLocalIssuer, type OidcConfig } from "./config.ts";
 
-export interface OidcOptions {
-  issuer: string;
-  clientId: string;
-  redirectUri: string;
-  scopes: string;
-  /** Skip the provider choice on the relay (e.g. "google"); empty for none. */
-  idpHint: string;
+export interface OidcOptions extends OidcConfig {
   fetch?: typeof fetch;
 }
 
@@ -22,8 +16,6 @@ export interface OidcTransaction {
   nonce: string;
   verifier: string;
 }
-
-const loopback = (u: URL) => u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
 
 export class Oidc {
   private readonly o: OidcOptions;
@@ -38,8 +30,8 @@ export class Oidc {
     if (!this.config) {
       const issuer = new URL(this.o.issuer);
       const options: client.DiscoveryRequestOptions = { timeout: 10 };
-      // Plain http only for a loopback issuer (tests and local relays), never in production.
-      if (loopback(issuer)) options.execute = [client.allowInsecureRequests];
+      // Allow HTTP for local providers on loopback only.
+      if (isLocalIssuer(issuer)) options.execute = [client.allowInsecureRequests];
       if (this.o.fetch) options[client.customFetch] = this.o.fetch as client.CustomFetch;
       this.config = client
         .discovery(issuer, this.o.clientId, { token_endpoint_auth_method: "none" }, client.None(), options)
@@ -66,7 +58,6 @@ export class Oidc {
       code_challenge: await client.calculatePKCECodeChallenge(tx.verifier),
       code_challenge_method: "S256",
     };
-    if (this.o.idpHint) params.kc_idp_hint = this.o.idpHint;
     return { url: client.buildAuthorizationUrl(config, params).href, tx };
   }
 

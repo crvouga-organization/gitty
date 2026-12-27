@@ -82,9 +82,9 @@ describe("security headers and static hosting", () => {
 
 const session = async (jar?: CookieJar, stack: Stack = s) => (await stack.req("/api/v1/session", { jar })).json();
 
-/** Start a relay sign-in and return the callback path the relay sends the browser to. */
-async function relayCallback(jar: CookieJar, who = "alice", returnTo = "/") {
-  s.relay.authorizingSubject = who;
+/** Start an OIDC sign-in and return the callback path the provider sends the browser to. */
+async function oidcCallback(jar: CookieJar, who = "alice", returnTo = "/") {
+  s.provider.authorizingSubject = who;
   const r1 = await s.req(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`, { jar });
   expect(r1.status).toBe(302);
   const r2 = await fetch(r1.headers.get("location")!, { redirect: "manual" });
@@ -92,7 +92,7 @@ async function relayCallback(jar: CookieJar, who = "alice", returnTo = "/") {
   return { authorize: new URL(r1.headers.get("location")!), callback: cb.pathname + cb.search };
 }
 
-describe("sign-in through the auth relay", () => {
+describe("sign-in through the OIDC provider", () => {
   it("login → callback → session; the cookie holds no identity or token", async () => {
     const jar = new CookieJar();
     await s.signIn("alice", jar, "/github/octo/basic?commit=abc");
@@ -108,22 +108,22 @@ describe("sign-in through the auth relay", () => {
     expect(body).toMatchObject({ authenticated: true, user: { name: "Alice", email: "alice@example.com" }, github: { connected: false }, githubConnectUrl: "/auth/github/connect" });
     expect(body.expiresAt).toBeGreaterThan(Date.now());
     const rows = await s.db.query<{ oidc_issuer: string; oidc_subject: string }>(`select oidc_issuer, oidc_subject from "${s.config.databaseSchema}".accounts where oidc_subject = 'alice'`);
-    expect(rows).toEqual([{ oidc_issuer: s.relay.issuer, oidc_subject: "alice" }]);
+    expect(rows).toEqual([{ oidc_issuer: s.provider.issuer, oidc_subject: "alice" }]);
   });
 
   it("sends a public-client PKCE request with state and nonce, and returns to the page it started from", async () => {
     const jar = new CookieJar();
-    const { authorize, callback } = await relayCallback(jar, "alice", "/github/octo/basic?commit=abc");
+    const { authorize, callback } = await oidcCallback(jar, "alice", "/github/octo/basic?commit=abc");
     const q = authorize.searchParams;
-    expect(authorize.origin + authorize.pathname).toBe(`${s.relay.issuer}/protocol/openid-connect/auth`);
-    expect(q.get("client_id")).toBe(s.relay.clientId);
+    expect(authorize.origin + authorize.pathname).toBe(`${s.provider.issuer}/authorize`);
+    expect(q.get("client_id")).toBe(s.provider.clientId);
     expect(q.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
     expect(q.get("scope")).toBe("openid email profile");
     expect(q.get("code_challenge_method")).toBe("S256");
     expect(q.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(q.get("state")).toBeTruthy();
     expect(q.get("nonce")).toBeTruthy();
-    expect(q.get("kc_idp_hint")).toBe("google");
+    expect(q.has("kc_idp_hint")).toBe(false);
     expect(q.has("client_secret")).toBe(false);
     const r = await s.req(callback, { jar });
     expect(r.status).toBe(302);
@@ -133,21 +133,21 @@ describe("sign-in through the auth relay", () => {
   for (const tamper of ["nonce", "audience", "issuer", "signature", "expired"] as const) {
     it(`rejects an ID token with a bad ${tamper}`, async () => {
       const jar = new CookieJar();
-      const { callback } = await relayCallback(jar);
-      s.relay.tamper = tamper;
+      const { callback } = await oidcCallback(jar);
+      s.provider.tamper = tamper;
       try {
         const r = await s.req(callback, { jar });
         expect(r.status).toBe(400);
         expect((await session(jar)).authenticated).toBe(false);
       } finally {
-        s.relay.tamper = null;
+        s.provider.tamper = null;
       }
     });
   }
 
   it("rejects state replay, forged state and callbacks without the pre-login cookie", async () => {
     const jar = new CookieJar();
-    const { callback } = await relayCallback(jar);
+    const { callback } = await oidcCallback(jar);
     expect((await s.req(callback)).status).toBe(400); // another browser (no cookie)
     const forged = new URL(callback, ORIGIN);
     forged.searchParams.set("state", "forged");
@@ -156,17 +156,17 @@ describe("sign-in through the auth relay", () => {
     expect((await s.req(callback, { jar })).status).toBe(400);
 
     const jar2 = new CookieJar();
-    const ok = await relayCallback(jar2);
-    const tokenRequests = s.relay.tokenRequests;
+    const ok = await oidcCallback(jar2);
+    const tokenRequests = s.provider.tokenRequests;
     expect((await s.req(ok.callback, { jar: jar2 })).status).toBe(302);
     expect((await s.req(ok.callback, { jar: jar2 })).status).toBe(400); // replay
-    expect(s.relay.tokenRequests).toBe(tokenRequests + 1); // the code was exchanged once
+    expect(s.provider.tokenRequests).toBe(tokenRequests + 1); // the code was exchanged once
   });
 
   it("keeps concurrent sign-ins in separate tabs apart", async () => {
     const jar = new CookieJar();
-    const a = await relayCallback(jar, "alice", "/tab-a");
-    const b = await relayCallback(jar, "alice", "/tab-b");
+    const a = await oidcCallback(jar, "alice", "/tab-a");
+    const b = await oidcCallback(jar, "alice", "/tab-b");
     const rb = await s.req(b.callback, { jar });
     expect(rb.headers.get("location")).toBe("/tab-b");
     const ra = await s.req(a.callback, { jar });
@@ -175,7 +175,7 @@ describe("sign-in through the auth relay", () => {
   });
 
   it("identifies people by (issuer, subject), never by email", async () => {
-    s.relay.people.set("mallory", { email: "alice@example.com", name: "Mallory" });
+    s.provider.people.set("mallory", { email: "alice@example.com", name: "Mallory" });
     try {
       const alice = await s.signIn("alice");
       const mallory = await s.signIn("mallory");
@@ -184,7 +184,7 @@ describe("sign-in through the auth relay", () => {
       expect((await session(mallory)).github).toEqual({ connected: false }); // same email, different person
       expect((await s.req(`/api/v1/repositories/${SECRET}`, { jar: mallory })).status).toBe(404);
     } finally {
-      s.relay.people.delete("mallory");
+      s.provider.people.delete("mallory");
     }
   });
 
@@ -218,7 +218,7 @@ describe("sign-in through the auth relay", () => {
     }
   });
 
-  it("is off without the relay and database: anonymous only", async () => {
+  it("is off without the provider and database: anonymous only", async () => {
     const anon = await startStack({ fake, config: { oidc: null, databaseUrl: null } });
     try {
       expect(await session(undefined, anon)).toMatchObject({ authenticated: false, loginUrl: null, githubConnectUrl: null });

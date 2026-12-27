@@ -47,7 +47,7 @@ export const SignedOut: Story = {
   },
 };
 
-/** Signed in through the relay; GitHub not connected yet: offer to connect it. */
+/** Offer to connect GitHub after signing in. */
 export const SignedInGitHubNotConnected: Story = {
   beforeEach: async () => {
     await openFixture();

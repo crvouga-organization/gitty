@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # Standalone checks cover instructions and example configuration too.
   pull_request:
-    paths-ignore: ['**.md', 'docs/**']
   merge_group:
   workflow_dispatch:
 
@@ -33,7 +33,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      - name: Check standalone operation and types
+        run: pnpm check
       - run: node test/fixtures/make-fixtures.ts --large 20000
       # PostgreSQL with logical replication for the Zero end-to-end test (Linux runners have Docker).
       - name: PostgreSQL for Zero sync
@@ -42,8 +43,8 @@ jobs:
           docker run -d --name pg -p 55432:5432 -e POSTGRES_PASSWORD=pass postgres:17 -c wal_level=logical
           # Over TCP: the image's temporary init server (socket only) shuts down right after
           # pg_isready first succeeds, so retry until the real server has the schema.
-          for i in $(seq 1 60); do docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -qc 'create schema if not exists lanes' && break; sleep 1; done
-          docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -Atqc "select 1 from pg_namespace where nspname = 'lanes'" | grep -qx 1
+          for _ in $(seq 1 60); do docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -qc 'create schema if not exists lanes' && break; sleep 1; done
+          docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -Atqc "select 1 from pg_namespace where nspname = 'lanes'" | grep -x 1 >/dev/null
           echo "LANES_ZERO_TEST_DB=postgres://postgres:pass@localhost:55432/postgres" >> "$GITHUB_ENV"
       - run: pnpm test
 
@@ -77,8 +78,8 @@ jobs:
           docker run -d --name pg -p 55432:5432 -e POSTGRES_PASSWORD=pass postgres:17 -c wal_level=logical
           # Over TCP: the image's temporary init server (socket only) shuts down right after
           # pg_isready first succeeds, so retry until the real server has the schema.
-          for i in $(seq 1 60); do docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -qc 'create schema if not exists lanes' && break; sleep 1; done
-          docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -Atqc "select 1 from pg_namespace where nspname = 'lanes'" | grep -qx 1
+          for _ in $(seq 1 60); do docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -qc 'create schema if not exists lanes' && break; sleep 1; done
+          docker exec -e PGPASSWORD=pass pg psql -h 127.0.0.1 -U postgres -Atqc "select 1 from pg_namespace where nspname = 'lanes'" | grep -x 1 >/dev/null
           echo "LANES_ZERO_TEST_DB=postgres://postgres:pass@localhost:55432/postgres" >> "$GITHUB_ENV"
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v4
@@ -108,7 +109,7 @@ jobs:
         run: |
           PORT=8799 APP_ORIGIN=http://127.0.0.1:8799 SESSION_SECRET=ci-secret-ci-secret-ci-secret-0123456789 node dist/server/server.mjs &
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8799/health && break; sleep 0.5; done
-          curl -fsS http://127.0.0.1:8799/github/octo/repo | grep -q '<div id="app">'
+          curl -fsS http://127.0.0.1:8799/github/octo/repo | grep -F '<div id="app">' >/dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: lanes-dist
@@ -132,7 +133,7 @@ jobs:
             -e ALLOW_ANONYMOUS_ONLY=1 lanes:ci
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8788/health && break; sleep 0.5; done
           curl -fsS http://127.0.0.1:8788/health
-          curl -fsS http://127.0.0.1:8788/github/octo/repo | grep -q '<div id="app">'
+          curl -fsS http://127.0.0.1:8788/github/octo/repo | grep -F '<div id="app">' >/dev/null
           docker stop -t 10 lanes
           docker logs lanes
           [ "$(docker inspect -f '{{.State.ExitCode}}' lanes)" = "0" ]
@@ -176,53 +177,6 @@ jobs:
           path: .ui-shots/
           include-hidden-files: true
           retention-days: 14
-
-  # Every secret the release needs exists in Vault (names and shape only; values are never printed).
-  # On main it checks prd and dev with role app-release (default branch only); everywhere else (pull
-  # requests, the merge queue) it checks dev only with role app-ci, which cannot read prd.
-  # Advisory: reports missing keys as warnings and is not part of "CI ok". A release without its
-  # secrets still cannot go live: the server refuses to boot and fails its health check.
-  vault:
-    name: Vault secrets present
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      VAULT_ADDR: https://vault.chrisvouga.dev
-      VAULT_ROLE: ${{ github.ref == 'refs/heads/main' && 'app-release' || 'app-ci' }}
-      VAULT_CONFIGS: ${{ github.ref == 'refs/heads/main' && '--config prd --config dev' || '--config dev' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Vault token (GitHub OIDC, role ${{ env.VAULT_ROLE }})
-        run: |
-          # Vault restarts sealed and auto-unseals: wait for it before failing.
-          for i in $(seq 1 20); do
-            [ "$(curl -s -o /dev/null -w '%{http_code}' "$VAULT_ADDR/v1/sys/health?standbyok=true")" = "200" ] && break
-            echo "Vault not ready, retrying ($i)"; sleep 15
-          done
-          jwt=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$VAULT_ADDR" | jq -r .value)
-          token=$(jq -n --arg role "$VAULT_ROLE" --arg jwt "$jwt" '{role: $role, jwt: $jwt}' \
-            | curl -fsS -X POST --data @- "$VAULT_ADDR/v1/auth/jwt/login" | jq -r .auth.client_token)
-          echo "::add-mask::$token"
-          echo "VAULT_TOKEN=$token" >> "$GITHUB_ENV"
-      - name: Check release secrets (warns when missing)
-        run: |
-          set +e
-          # shellcheck disable=SC2086 # VAULT_CONFIGS is a list of flags
-          node scripts/check-vault.ts $VAULT_CONFIGS | tee vault-check.txt
-          code=${PIPESTATUS[0]}
-          if [ "$code" != "0" ]; then
-            missing=$(grep -E '^\s+FAIL' vault-check.txt | awk '{print $2}' | sort -u | paste -sd ', ' -)
-            echo "::warning title=Vault secrets missing::${missing:-Vault check failed (exit $code)}. See the job summary and docs/deploy.md; the server will not boot without them."
-            { echo "### Vault secrets missing"; echo; echo '```'; cat vault-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit 0
 
   # The only check the main ruleset requires (see .github/repo-settings.json).
   # Add new jobs to `needs` instead of editing the ruleset.

@@ -1,5 +1,5 @@
 // End-to-end harness: runs the PRODUCTION artifacts (dist/server/server.mjs serving dist/web,
-// dist/cli/git-graph.mjs serve) against disposable fixtures, a fake GitHub, a fake auth relay and a
+// dist/cli/git-graph.mjs serve) against disposable fixtures, a fake GitHub, a fake OIDC provider and a
 // real PostgreSQL with wal_level=logical (Zero sync needs logical replication, so PGlite can't do):
 // $LANES_ZERO_TEST_DB when set (an empty "lanes" schema), else a disposable Docker container.
 // The companion is paired with the server for the e2e user "alice" (a signed-in browser claims its
@@ -16,11 +16,11 @@ import { makeBasic, makeConflict } from "../fixtures/make-fixtures.ts";
 import postgres from "postgres";
 import { chromium, expect } from "@playwright/test";
 import { FakeGitHub, makeGitHubFixture, signWebhook } from "../fakes/github.ts";
-import { FakeRelay } from "../fakes/relay.ts";
+import { FakeOidcProvider } from "../fakes/oidc.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../..");
 export const STATE_FILE = join(ROOT, "test-results", "e2e-state.json");
-export const WEBHOOK_SECRET = "e2e-webhook-secret";
+export const WEBHOOK_SECRET = "e2e-webhook-secret-test";
 /** Playwright storage state of a browser signed in as "alice" (the companion's account). */
 export const AUTH_STATE = join(ROOT, "test-results", "e2e-auth.json");
 
@@ -113,7 +113,7 @@ async function startHarnessInner(): Promise<E2EState> {
 
   // Fake GitHub with a public and a private repository built from a real git repo.
   const ghDir = makeGitHubFixture();
-  const fake = await new FakeGitHub({ accessTokenTtl: 3600 }).start();
+  const fake = await new FakeGitHub({ accessTokenTtl: 3600, clientSecret: "e2e-github-client-secret" }).start();
   cleanups.push(() => fake.close());
   fake.addUser("alice", "Alice A.");
   fake.addUser("bob", "Bob B.");
@@ -124,11 +124,11 @@ async function startHarnessInner(): Promise<E2EState> {
   const port = await freePort();
   const companionPort = await freePort();
   const appOrigin = `http://127.0.0.1:${port}`;
-  // Sign-in: a fake relay that signs everyone in as "alice", and a fresh database schema.
-  const relay = await new FakeRelay().start();
-  cleanups.push(() => relay.close());
-  relay.redirectUris.add(`${appOrigin}/auth/callback`);
-  relay.authorizingSubject = "alice";
+  // Sign-in: a fake provider that signs everyone in as "alice", and a fresh database schema.
+  const provider = await new FakeOidcProvider().start();
+  cleanups.push(() => provider.close());
+  provider.redirectUris.add(`${appOrigin}/auth/callback`);
+  provider.authorizingSubject = "alice";
   const db = await startPostgres();
   cleanups.push(() => db.stop());
   // Children stop before the database goes away.
@@ -153,8 +153,8 @@ async function startHarnessInner(): Promise<E2EState> {
       GITHUB_API_URL: fake.url,
       GITHUB_WEB_URL: fake.url,
       GITHUB_WEBHOOK_SECRET: WEBHOOK_SECRET,
-      OIDC_ISSUER: relay.issuer,
-      OIDC_CLIENT_ID: relay.clientId,
+      OIDC_ISSUER: provider.issuer,
+      OIDC_CLIENT_ID: provider.clientId,
       DATABASE_URL: db.url,
       DATABASE_POOL_MAX: "3",
       ZERO_PORT: String(zeroPort),
